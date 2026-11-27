@@ -1,0 +1,40 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.db
+*.db-*
+.env
+data/*.db
+
+# Виртуальные окружения
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# База данных и данные
+data/
+*.db
+*.sqlite3
+
+# Результаты роботов и входные файлы
+results/
+output/
+input/
+
+# Секреты
+.env
+
+# Логи и кэши
+logs/
+*.log
+.pytest_cache/
+.mypy_cache/
+
+# IDE
+.idea/
+.vscode/
