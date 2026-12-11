@@ -47,32 +47,42 @@ def enqueue(db, ticket, decision, scenario):
     db.refresh(run)
     return run
 
-def claim_next(db, worker: str, now=None):
+def claim_next(db, worker: str, now=None, tries: int = 5):
     """
-    Выбирает доступный запуск pending: сначала с большим приоритетом, 
-    затем с меньшим ID. Пытается закрепить его за агентом, переводит в running, 
+    Выбирает доступный запуск pending: сначала с большим приоритетом,
+    затем с меньшим ID. Пытается закрепить его за агентом, переводит в running,
     записывает время начала и увеличивает счётчик попыток.
+    При столкновении с другим агентом пробует следующего кандидата.
     """
     now = now or datetime.now(timezone.utc)
-    candidate = db.scalars(
-        select(Run).where(
-            Run.status == "pending",
-            or_(Run.next_attempt_at.is_(None), Run.next_attempt_at <= now),
-        ).order_by(Run.priority.desc(), Run.id)
-    ).first()
-    if candidate is None:
-        return None
-    result = db.execute(
-        update(Run).where(Run.id == candidate.id, Run.status == "pending").values(
-            status="running", worker=worker, started_at=now,
-            heartbeat_at=now, attempts=Run.attempts + 1,
+
+    for _ in range(tries):
+        candidate = db.scalars(
+            select(Run).where(
+                Run.status == "pending",
+                or_(Run.next_attempt_at.is_(None), Run.next_attempt_at <= now),
+            ).order_by(Run.priority.desc(), Run.id)
+        ).first()
+
+        if candidate is None:
+            return None
+
+        result = db.execute(
+            update(Run).where(Run.id == candidate.id, Run.status == "pending").values(
+                status="running", worker=worker, started_at=now,
+                heartbeat_at=now, attempts=Run.attempts + 1,
+            )
         )
-    )
-    db.commit()
-    if result.rowcount == 0:
-        return None
-    db.refresh(candidate)
-    return candidate
+        db.commit()
+
+        if result.rowcount:
+            db.refresh(candidate)
+            return candidate
+
+        # кандидата забрал другой поток — пробуем следующего
+        db.expire_all()
+
+    return None
 
 
 def _get(db, run_id): #находит запуск по id
