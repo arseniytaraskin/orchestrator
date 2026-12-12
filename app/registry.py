@@ -1,8 +1,7 @@
-"""Реестр сценариев: единственная точка доступа к паспортам."""
+# Реестр сценариев: единственная точка доступа к паспортам. Функции для возврата информации о сценариях из БД
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-
 from app.models import Scenario
 from app.schemas import ScenarioCreate
 

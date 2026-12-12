@@ -1,3 +1,5 @@
+# здесь находятся функции верификации - независимая проверка результат работы робота
+
 import json
 from pathlib import Path
 from typing import Any, Callable

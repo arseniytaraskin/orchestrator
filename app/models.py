@@ -1,23 +1,22 @@
-from datetime import datetime, timezone
+#здесь хранится информация о таблицах, их структуре хранимой в БД
 
+from datetime import datetime, timezone
 from sqlalchemy import Boolean, DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import JSON
-
 from app.db import Base
-
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
-
+# форма хранения паспорта
 class Scenario(Base):
     """Паспорт сценария: что умеем и чем подтверждаем результат."""
 
     __tablename__ = "scenarios"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    code: Mapped[str] = mapped_column(String(100), unique=True, index=True)
+    code: Mapped[str] = mapped_column(String(100), unique=True, index=True) # название робота
     service: Mapped[str] = mapped_column(String(100), index=True)
     version: Mapped[int] = mapped_column(Integer, default=1)
     steps: Mapped[list] = mapped_column(JSON, default=list)
@@ -72,7 +71,6 @@ class Run(Base):
     approved_by: Mapped[str | None] = mapped_column(String(100), default=None)
     error: Mapped[str | None] = mapped_column(String(500), default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
-
 
 class Event(Base):
     """Событие в ходе запуска: что именно происходило."""

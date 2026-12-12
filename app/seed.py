@@ -1,8 +1,7 @@
-"""Базовые сценарии для локальной проверки."""
+# примеры данных для тестирования
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-
 from app.db import SessionLocal
 from app.models import Scenario
 

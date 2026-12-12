@@ -1,3 +1,5 @@
+# место для хранения глобальных настроек проекта: адрес БД, лимиты запусков и т.д.
+
 import os
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./data/orchestrator.db")

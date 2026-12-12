@@ -1,7 +1,7 @@
+# функции Модуля допуска - ряд проверок определяющие дальнейшую судьбу обращения пользователя
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
-
 from app import verifiers
 
 Mode = Literal["auto", "approval", "manual", "reject"]
