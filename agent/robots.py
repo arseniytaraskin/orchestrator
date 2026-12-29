@@ -4,6 +4,7 @@ import json
 import subprocess
 import time
 from pathlib import Path
+import os
 
 
 class RobotError(Exception):
@@ -79,6 +80,18 @@ def _render(text, params):
     except KeyError as e:
         raise RobotConfigError(f"не передан параметр {e}") from e
 
+def _kill_tree(pid):
+    """Завершает процесс робота вместе со всеми потомками (Chrome, chromedriver)."""
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/PID", str(pid), "/T", "/F"],
+            capture_output=True, check=False,
+        )
+    else:
+        try:
+            os.killpg(os.getpgid(pid), 9)
+        except ProcessLookupError:
+            pass
 
 def _run_command(cfg, run, step_id):
     """Робот запускается командой, результат читается из файла."""
@@ -88,16 +101,28 @@ def _run_command(cfg, run, step_id):
         "ticket_id": run["ticket_id"],
     }
     command = [_render(part, params) for part in cfg["command"]]
+
+    proc = subprocess.Popen(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        errors="replace",
+        start_new_session=(os.name != "nt"),
+    )
     try:
-        proc = subprocess.run(
-            command, capture_output=True, text=True, timeout=cfg["timeout"]
-        )
+        stdout, stderr = proc.communicate(timeout=cfg["timeout"])
     except subprocess.TimeoutExpired:
+        _kill_tree(proc.pid)
+        try:
+            proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            pass
         raise RobotError(f"робот не уложился в {cfg['timeout']} секунд")
 
     if proc.returncode != 0:
         raise RobotError(
-            f"робот завершился с кодом {proc.returncode}: {proc.stderr[-300:]}"
+            f"робот завершился с кодом {proc.returncode}: {stderr[-300:]}"
         )
 
     result_path = Path(_render(cfg["result_file"], params))
@@ -106,6 +131,33 @@ def _run_command(cfg, run, step_id):
 
     with result_path.open(encoding="utf-8") as f:
         return json.load(f)
+
+# def _run_command(cfg, run, step_id):
+#     """Робот запускается командой, результат читается из файла."""
+#     params = {
+#         **run["params"],
+#         "step": step_id,
+#         "ticket_id": run["ticket_id"],
+#     }
+#     command = [_render(part, params) for part in cfg["command"]]
+#     try:
+#         proc = subprocess.run(
+#             command, capture_output=True, text=True, timeout=cfg["timeout"]
+#         )
+#     except subprocess.TimeoutExpired:
+#         raise RobotError(f"робот не уложился в {cfg['timeout']} секунд")
+
+#     if proc.returncode != 0:
+#         raise RobotError(
+#             f"робот завершился с кодом {proc.returncode}: {proc.stderr[-300:]}"
+#         )
+
+#     result_path = Path(_render(cfg["result_file"], params))
+#     if not result_path.exists():
+#         raise RobotError(f"робот не создал файл результата {result_path}")
+
+#     with result_path.open(encoding="utf-8") as f:
+#         return json.load(f)
 
 
 def _run_file(cfg, run, step_id):
