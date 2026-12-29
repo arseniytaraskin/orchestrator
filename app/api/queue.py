@@ -58,7 +58,7 @@ def finish(run_id: int, data: CompleteIn, db: Session = Depends(get_db)):
 
 @router.post("/{run_id}/fail", response_model=RunRead)
 def fail_endpoint(run_id: int, data: FailIn, db: Session = Depends(get_db)):
-    run = fail(db, run_id, data.error)
+    run = fail(db, run_id, data.error, retryable=data.retryable)
     add_event(db, run_id, "failed", data.error)
     return run
 

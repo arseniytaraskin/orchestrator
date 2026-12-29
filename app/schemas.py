@@ -88,6 +88,7 @@ class CompleteIn(BaseModel):
 
 class FailIn(BaseModel):
     error: str = Field(min_length=1, max_length=500)
+    retryable: bool = True
 
 
 class ApprovalIn(BaseModel):

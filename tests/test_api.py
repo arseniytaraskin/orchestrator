@@ -38,3 +38,35 @@ def test_missing_returns_404(client):
 
 def test_unknown_approval_step_returns_422(client):
     assert client.post("/scenarios", json=sample(approval_at="ghost")).status_code == 422
+
+def test_fail_endpoint_non_retryable(client):
+    created = client.post("/queue/enqueue", json={
+        "ticket_id": "NR-1",
+        "service": "web_search",
+        "initiator": "tester",
+        "payload": {"query": "тест"},
+    }).json()
+    run_id = created["id"]
+
+    client.post("/queue/claim", json={"worker": "agent-01"})
+    response = client.post(
+        f"/queue/{run_id}/fail",
+        json={"error": "не передан параметр", "retryable": False},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "failed"
+
+def test_fail_endpoint_default_retry(client):
+    created = client.post("/queue/enqueue", json={
+        "ticket_id": "NR-2",
+        "service": "web_search",
+        "initiator": "tester",
+        "payload": {"query": "тест"},
+    }).json()
+    run_id = created["id"]
+
+    client.post("/queue/claim", json={"worker": "agent-01"})
+    response = client.post(f"/queue/{run_id}/fail", json={"error": "сбой"})
+
+    assert response.json()["status"] == "pending"

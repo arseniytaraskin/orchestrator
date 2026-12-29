@@ -3,7 +3,7 @@ import time
 import threading
 import requests
 from concurrent.futures import ThreadPoolExecutor
-from robots import RobotError, run_robot
+from robots import RobotConfigError, RobotError, run_robot
 
 
 ORCHESTRATOR = os.getenv("ORCHESTRATOR_URL", "http://127.0.0.1:8000")
@@ -161,6 +161,11 @@ def run_and_release(run, sem):
     try:
         with Heartbeat(run_id):
             process(run)
+    except RobotConfigError as e:
+        api("POST", f"/queue/{run_id}/fail",
+            {"error": str(e), "retryable": False})
+        send_event(run_id, "failed", f"повтор не имеет смысла: {e}")
+        log(f"[{ticket}] ошибка конфигурации, без повторов: {e}")
     except RobotError as e:
         api("POST", f"/queue/{run_id}/fail", {"error": str(e)})
         send_event(run_id, "failed", str(e))

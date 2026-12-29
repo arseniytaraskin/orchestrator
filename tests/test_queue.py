@@ -129,3 +129,14 @@ def test_recover_stale(db, make_run):
     assert restored == 1
     db.refresh(run)
     assert run.status == "pending"
+
+def test_fail_non_retryable(db, make_run):
+    """Безнадёжная ошибка закрывает заявку сразу, даже если попытки остались."""
+    run = make_run(max_attempts=3)
+    claim_next(db, "agent-01")
+
+    failed = fail(db, run.id, "не передан параметр", retryable=False)
+
+    assert failed.status == "failed"
+    assert failed.finished_at is not None
+    assert failed.next_attempt_at is None

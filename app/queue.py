@@ -117,13 +117,14 @@ def complete(db, run_id, result=None, now=None): #завершает запус�
     return run
 
 
-def fail(db, run_id, error: str, now=None): #сохраняет ошибку, если есть попытки то заявка будет повторно запущена в работу 
+def fail(db, run_id, error: str, now=None, retryable: bool = True):
+    """Сохраняет ошибку. Если попытки остались и ошибка повторяемая — запуск вернётся в очередь."""
     now = now or datetime.now(timezone.utc)
     run = _get(db, run_id)
     if run.status not in ("running", "waiting_approval"):
         raise InvalidTransition(run.status)
     run.error = (error or "")[:500]
-    if should_retry(run.attempts, run.max_attempts):
+    if retryable and should_retry(run.attempts, run.max_attempts):
         run.status = "pending"
         run.worker = None
         run.next_attempt_at = now + timedelta(seconds=config.RETRY_DELAY * run.attempts)

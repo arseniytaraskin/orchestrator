@@ -9,6 +9,9 @@ from pathlib import Path
 class RobotError(Exception):
     """Робот не смог выполнить работу или не вернул результат."""
 
+class RobotConfigError(RobotError):
+    """Ошибка конфигурации: повторный запуск ничего не изменит."""
+
 
 # Соответствие «код сценария → способ запуска».
 # Хранится на рабочем месте, а не в паспорте: паспорт описывает контракт,
@@ -74,7 +77,7 @@ def _render(text, params):
     try:
         return text.format(**params)
     except KeyError as e:
-        raise RobotError(f"не передан параметр {e}") from e
+        raise RobotConfigError(f"не передан параметр {e}") from e
 
 
 def _run_command(cfg, run, step_id):
@@ -141,7 +144,7 @@ def _run_file(cfg, run, step_id):
 def run_robot(run, step_id):
     cfg = ROBOTS.get(run["scenario_code"])
     if cfg is None:
-        raise RobotError(
+        raise RobotConfigError(
             f"на этом компьютере нет робота для сценария {run['scenario_code']}"
         )
     if cfg["type"] == "command":
