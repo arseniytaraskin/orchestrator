@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
+from sqlalchemy import func, or_, select, update
 from app import config
 #from app.api.queue import add_event
 from app.models import Event, Run
@@ -201,12 +202,11 @@ def recover_stale(db, timeout_seconds=None, now=None): #находит те за
 
 
 
-def stats(db): #считывает количество запусков в каждом статусе
-    counts = {}
-    for row in db.scalars(select(Run)).all():
-        counts[row.status] = counts.get(row.status, 0) + 1
-    return counts
-
+def stats(db): #считает количество запусков в каждом статусе одним запросом
+    rows = db.execute(
+        select(Run.status, func.count()).group_by(Run.status)
+    ).all()
+    return {status: count for status, count in rows}
 
 
 def add_event(db, run_id, type_, message=None, payload=None): #добавляет запись в журнал событий

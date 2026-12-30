@@ -10,6 +10,8 @@ from app.queue import (
     recover_stale,
 )
 
+from app.models import Run
+from app.queue import stats
 
 
 def test_claim_single_run(db, make_run):
@@ -140,3 +142,15 @@ def test_fail_non_retryable(db, make_run):
     assert failed.status == "failed"
     assert failed.finished_at is not None
     assert failed.next_attempt_at is None
+
+def test_stats_counts_by_status(db):
+    for status in ["pending", "pending", "running", "done"]:
+        db.add(Run(ticket_id="K", service="s", scenario_code="c",
+                   mode="auto", status=status))
+    db.commit()
+
+    assert stats(db) == {"pending": 2, "running": 1, "done": 1}
+
+
+def test_stats_empty(db):
+    assert stats(db) == {}
