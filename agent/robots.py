@@ -5,7 +5,53 @@ import subprocess
 import time
 from pathlib import Path
 import os
+import re
+import time
 
+LOG_DIR = Path(os.getenv("ROBOT_LOG_DIR", Path(__file__).resolve().parent / "logs"))
+LOG_MAX_AGE_DAYS = int(os.getenv("LOG_MAX_AGE_DAYS", "14"))
+LOG_MAX_CHARS = 200_000
+
+
+def _save_output(run, step_id, stdout, stderr, outcome):
+    """Сохраняет вывод робота в файл. Сбой записи не должен ломать запуск."""
+    try:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        step = re.sub(r"[^\w.-]", "_", str(step_id))
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        path = LOG_DIR / f"run{run['id']}_{step}_{stamp}.log"
+        path.write_text(
+            f"# сценарий: {run.get('scenario_code')}\n"
+            f"# заявка: {run.get('ticket_id')}\n"
+            f"# итог: {outcome}\n\n"
+            f"--- stdout ---\n{(stdout or '')[-LOG_MAX_CHARS:]}\n"
+            f"--- stderr ---\n{(stderr or '')[-LOG_MAX_CHARS:]}\n",
+            encoding="utf-8",
+        )
+        return path
+    except OSError:
+        return None
+
+
+def _log_hint(path):
+    return f" (лог: {path.name})" if path else ""
+
+
+def cleanup_logs(max_age_days=None):
+    """Удаляет логи роботов старше заданного срока."""
+    days = LOG_MAX_AGE_DAYS if max_age_days is None else max_age_days
+    if not LOG_DIR.exists():
+        return 0
+    limit = time.time() - days * 86400
+    removed = 0
+    for f in LOG_DIR.glob("*.log"):
+        try:
+            if f.stat().st_mtime < limit:
+                f.unlink()
+                removed += 1
+        except OSError:
+            pass
+    return removed
 
 class RobotError(Exception):
     """Робот не смог выполнить работу или не вернул результат."""
@@ -115,19 +161,28 @@ def _run_command(cfg, run, step_id):
     except subprocess.TimeoutExpired:
         _kill_tree(proc.pid)
         try:
-            proc.communicate(timeout=10)
+            stdout, stderr = proc.communicate(timeout=10)
         except subprocess.TimeoutExpired:
-            pass
-        raise RobotError(f"робот не уложился в {cfg['timeout']} секунд")
+            stdout, stderr = "", ""
+        log = _save_output(run, step_id, stdout, stderr,
+                           f"таймаут {cfg['timeout']} с")
+        raise RobotError(
+            f"робот не уложился в {cfg['timeout']} секунд{_log_hint(log)}"
+        )
+
+    log = _save_output(run, step_id, stdout, stderr, f"код {proc.returncode}")
 
     if proc.returncode != 0:
         raise RobotError(
-            f"робот завершился с кодом {proc.returncode}: {stderr[-300:]}"
+            f"робот завершился с кодом {proc.returncode}: "
+            f"{stderr[-300:]}{_log_hint(log)}"
         )
 
     result_path = Path(_render(cfg["result_file"], params))
     if not result_path.exists():
-        raise RobotError(f"робот не создал файл результата {result_path}")
+        raise RobotError(
+            f"робот не создал файл результата {result_path}{_log_hint(log)}"
+        )
 
     with result_path.open(encoding="utf-8") as f:
         return json.load(f)

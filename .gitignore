@@ -38,3 +38,5 @@ logs/
 # IDE
 .idea/
 .vscode/
+
+agent/logs/

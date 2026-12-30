@@ -3,7 +3,7 @@ import time
 import threading
 import requests
 from concurrent.futures import ThreadPoolExecutor
-from robots import RobotConfigError, RobotError, run_robot
+from robots import RobotConfigError, RobotError, run_robot, cleanup_logs
 import shutil
 import tempfile
 from pathlib import Path
@@ -213,6 +213,10 @@ def main():
     removed = cleanup_temp_dirs()
     if removed:
         log(f"удалено старых временных профилей Chrome: {removed}")
+
+    removed_logs = cleanup_logs()
+    if removed_logs:
+        log(f"удалено старых логов роботов: {removed_logs}")
 
     sem = threading.Semaphore(CONCURRENCY)
 
