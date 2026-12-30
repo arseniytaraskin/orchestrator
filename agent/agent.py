@@ -4,6 +4,9 @@ import threading
 import requests
 from concurrent.futures import ThreadPoolExecutor
 from robots import RobotConfigError, RobotError, run_robot
+import shutil
+import tempfile
+from pathlib import Path
 
 
 ORCHESTRATOR = os.getenv("ORCHESTRATOR_URL", "http://127.0.0.1:8000")
@@ -12,6 +15,8 @@ POLL_INTERVAL = int(os.getenv("POLL_INTERVAL", "5"))
 APPROVAL_WAIT = int(os.getenv("APPROVAL_WAIT", "3600"))
 CONCURRENCY = int(os.getenv("AGENT_CONCURRENCY", "3"))
 HEARTBEAT_EVERY = int(os.getenv("HEARTBEAT_EVERY", "30"))
+TEMP_PREFIXES = ("chrome_profile_", "chrome_downloads_")
+TEMP_MAX_AGE = int(os.getenv("TEMP_MAX_AGE_HOURS", "24")) * 3600
 
 LOG_LOCK = threading.Lock()
 
@@ -178,9 +183,37 @@ def run_and_release(run, sem):
     finally:
         sem.release()
 
+def cleanup_temp_dirs(base=None, max_age=TEMP_MAX_AGE, prefixes=TEMP_PREFIXES):
+    """Удаляет старые временные профили Chrome, оставшиеся после сбоев."""
+    base = Path(base or tempfile.gettempdir())
+    try:
+        entries = list(base.iterdir())
+    except OSError:
+        return 0
+
+    now = time.time()
+    removed = 0
+    for path in entries:
+        if not path.is_dir() or not path.name.startswith(prefixes):
+            continue
+        try:
+            age = now - path.stat().st_mtime
+        except OSError:
+            continue
+        if age < max_age:
+            continue
+        shutil.rmtree(path, ignore_errors=True)
+        if not path.exists():
+            removed += 1
+    return removed
 
 def main():
     log(f"{WORKER} запущен, оркестратор: {ORCHESTRATOR}, потоков: {CONCURRENCY}")
+
+    removed = cleanup_temp_dirs()
+    if removed:
+        log(f"удалено старых временных профилей Chrome: {removed}")
+
     sem = threading.Semaphore(CONCURRENCY)
 
     with ThreadPoolExecutor(max_workers=CONCURRENCY) as pool:
