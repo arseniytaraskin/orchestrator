@@ -1,6 +1,9 @@
 from datetime import datetime
 from typing import Any, Literal
+from datetime import datetime
+from pydantic import computed_field
 
+from app.timing import duration_seconds as calc_duration
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
@@ -111,6 +114,14 @@ class RunRead(BaseModel):
     worker: str | None
     error: str | None
     result: dict[str, Any]
+
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+
+    @computed_field
+    @property
+    def duration_seconds(self) -> float | None:
+        return calc_duration(self.started_at, self.finished_at)
 
 class EventIn(BaseModel):
     type: str = Field(min_length=1, max_length=50)

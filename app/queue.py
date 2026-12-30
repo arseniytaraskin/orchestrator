@@ -1,26 +1,29 @@
 from datetime import datetime, timedelta, timezone
-
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
-
 from app import config
 #from app.api.queue import add_event
 from app.models import Event, Run
+
 
 
 class RunNotFound(Exception):
     pass
 
 
+
 class InvalidTransition(Exception):
     pass
 
 
+
 ACTIVE = ("pending", "running", "waiting_approval")
+
 
 # проверяет, остались ли попытки
 def should_retry(attempts: int, max_attempts: int) -> bool:
     return attempts < max_attempts
+
 
 # создает запуск для обращения, если auto или approval
 def enqueue(db, ticket, decision, scenario):
@@ -47,14 +50,16 @@ def enqueue(db, ticket, decision, scenario):
     db.refresh(run)
     return run
 
+
 def claim_next(db, worker: str, now=None, tries: int = 5):
     """
     Выбирает доступный запуск pending: сначала с большим приоритетом,
     затем с меньшим ID. Пытается закрепить его за агентом, переводит в running,
-    записывает время начала и увеличивает счётчик попыток.
+    записывает время начала, сбрасывает время окончания и увеличивает счётчик попыток.
     При столкновении с другим агентом пробует следующего кандидата.
     """
     now = now or datetime.now(timezone.utc)
+
 
     for _ in range(tries):
         candidate = db.scalars(
@@ -64,25 +69,31 @@ def claim_next(db, worker: str, now=None, tries: int = 5):
             ).order_by(Run.priority.desc(), Run.id)
         ).first()
 
+
         if candidate is None:
             return None
 
         result = db.execute(
             update(Run).where(Run.id == candidate.id, Run.status == "pending").values(
                 status="running", worker=worker, started_at=now,
+                finished_at=None,
                 heartbeat_at=now, attempts=Run.attempts + 1,
             )
         )
         db.commit()
 
+
         if result.rowcount:
             db.refresh(candidate)
             return candidate
 
+
         # кандидата забрал другой поток — пробуем следующего
         db.expire_all()
 
+
     return None
+
 
 
 def _get(db, run_id): #находит запуск по id
@@ -90,6 +101,7 @@ def _get(db, run_id): #находит запуск по id
     if run is None:
         raise RunNotFound(run_id)
     return run
+
 
 
 def heartbeat(db, run_id, worker=None, now=None): #обновляет время последнего сигнала активности
@@ -102,6 +114,7 @@ def heartbeat(db, run_id, worker=None, now=None): #обновляет время
         run.worker = worker
     db.commit()
     return run
+
 
 
 def complete(db, run_id, result=None, now=None): #завершает запуск, устаналивает done и сохраняет результат со временем окончания
@@ -117,6 +130,7 @@ def complete(db, run_id, result=None, now=None): #завершает запус�
     return run
 
 
+
 def fail(db, run_id, error: str, now=None, retryable: bool = True):
     """Сохраняет ошибку. Если попытки остались и ошибка повторяемая — запуск вернётся в очередь."""
     now = now or datetime.now(timezone.utc)
@@ -127,6 +141,7 @@ def fail(db, run_id, error: str, now=None, retryable: bool = True):
     if retryable and should_retry(run.attempts, run.max_attempts):
         run.status = "pending"
         run.worker = None
+        run.started_at = None
         run.next_attempt_at = now + timedelta(seconds=config.RETRY_DELAY * run.attempts)
     else:
         run.status = "failed"
@@ -136,12 +151,14 @@ def fail(db, run_id, error: str, now=None, retryable: bool = True):
     return run
 
 
+
 def approve(db, run_id, approved: bool, approved_by=None, now=None):
     """Решение человека по запуску, который ждёт подтверждения."""
     now = now or datetime.now(timezone.utc)
     run = _get(db, run_id)
     if run.status != "waiting_approval":
         raise InvalidTransition(run.status)
+
 
     if approved:
         # если робот уже начинал — продолжает, если нет — становится доступен исполнителю
@@ -154,9 +171,11 @@ def approve(db, run_id, approved: bool, approved_by=None, now=None):
         run.finished_at = now
         add_event(db, run_id, "approval_rejected", f"отклонил: {approved_by}")
 
+
     db.commit()
     db.refresh(run)
     return run
+
 
 
 def recover_stale(db, timeout_seconds=None, now=None): #находит те запуски, где давно не было активностей, если есть еще попытки, то возвращает в очередь, иначе возвращает failed
@@ -172,6 +191,7 @@ def recover_stale(db, timeout_seconds=None, now=None): #находит те за
         if should_retry(run.attempts, run.max_attempts):
             run.status = "pending"
             run.worker = None
+            run.started_at = None
             restored += 1
         else:
             run.status = "failed"
@@ -180,11 +200,13 @@ def recover_stale(db, timeout_seconds=None, now=None): #находит те за
     return restored
 
 
+
 def stats(db): #считывает количество запусков в каждом статусе
     counts = {}
     for row in db.scalars(select(Run)).all():
         counts[row.status] = counts.get(row.status, 0) + 1
     return counts
+
 
 
 def add_event(db, run_id, type_, message=None, payload=None): #добавляет запись в журнал событий
@@ -196,6 +218,7 @@ def add_event(db, run_id, type_, message=None, payload=None): #добавляе�
     db.commit()
     db.refresh(event)
     return event
+
 
 
 def request_approval(db, run_id, message="", now=None):
