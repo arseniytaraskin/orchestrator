@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 from sqlalchemy import Boolean, DateTime, Integer, String
+from sqlalchemy import Boolean, DateTime, Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import JSON
 from app.db import Base
@@ -71,6 +72,8 @@ class Run(Base):
     approved_by: Mapped[str | None] = mapped_column(String(100), default=None)
     error: Mapped[str | None] = mapped_column(String(500), default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
 
 class Event(Base):
     """Событие в ходе запуска: что именно происходило."""

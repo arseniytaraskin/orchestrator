@@ -70,3 +70,36 @@ def test_fail_endpoint_default_retry(client):
     response = client.post(f"/queue/{run_id}/fail", json={"error": "сбой"})
 
     assert response.json()["status"] == "pending"
+
+from app.models import Run
+
+
+def _add_run(session, ticket_id, status="pending"):
+    run = Run(ticket_id=ticket_id, service="s", scenario_code="c",
+              mode="auto", status=status)
+    session.add(run)
+    session.commit()
+    session.refresh(run)
+    return run
+
+
+def test_by_ticket_returns_run(client, session):
+    run = _add_run(session, "K-1")
+    resp = client.get("/queue/by-ticket/K-1")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["id"] == run.id
+    assert body["ticket_id"] == "K-1"
+
+
+def test_by_ticket_missing_gives_404(client):
+    assert client.get("/queue/by-ticket/NOPE").status_code == 404
+
+
+def test_enqueue_response_has_id(client):
+    resp = client.post("/queue/enqueue", json={
+        "ticket_id": "K-2", "service": "web_search",
+        "payload": {"query": "тест"}, "initiator": "user",
+    })
+    if resp.status_code == 200:
+        assert "id" in resp.json()

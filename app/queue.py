@@ -103,7 +103,19 @@ def _get(db, run_id): #находит запуск по id
         raise RunNotFound(run_id)
     return run
 
+def get_by_ticket(db, ticket_id: str, active_only: bool = False):
+    """Последний запуск по заявке (или последний активный)."""
+    query = select(Run).where(Run.ticket_id == ticket_id)
+    if active_only:
+        query = query.where(Run.status.in_(ACTIVE))
+    return db.scalars(query.order_by(Run.id.desc())).first()
 
+
+def list_by_ticket(db, ticket_id: str):
+    """Все запуски по заявке, от новых к старым."""
+    return db.scalars(
+        select(Run).where(Run.ticket_id == ticket_id).order_by(Run.id.desc())
+    ).all()
 
 def heartbeat(db, run_id, worker=None, now=None): #обновляет время последнего сигнала активности
     now = now or datetime.now(timezone.utc)

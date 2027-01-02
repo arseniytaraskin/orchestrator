@@ -9,7 +9,7 @@ from app.db import get_db
 from app.models import Event, Run
 from app.queue import (
     InvalidTransition, RunNotFound, approve, claim_next, complete, enqueue,
-    fail, heartbeat, recover_stale, stats,
+    fail, get_by_ticket, heartbeat, list_by_ticket, recover_stale, stats,
 )
 from app.schemas import ApprovalIn, ClaimIn, CompleteIn, FailIn, RunRead, TicketIn
 from app.executor import build_card, finish_run, verify_step
@@ -19,19 +19,21 @@ from app.schemas import StepVerifyIn
 router = APIRouter(prefix="/queue", tags=["queue"])
 
 
-@router.post("/enqueue", response_model=RunRead | None)
+@router.post("/enqueue", response_model=RunRead)
 def enqueue_endpoint(data: TicketIn, db: Session = Depends(get_db)):
     ticket = Ticket(ticket_id=data.ticket_id, service=data.service,
                     payload=data.payload, initiator=data.initiator)
     decision = decide_for_ticket(db, ticket)
-    
+
     if decision.mode not in ("auto", "approval"):
         raise HTTPException(status_code=409, detail=f"{decision.mode}: {decision.reason}")
 
     run = enqueue(db, ticket, decision, {
-    "code": decision.scenario_code,
-    "version": decision.scenario_version,
+        "code": decision.scenario_code,
+        "version": decision.scenario_version,
     })
+    if run is None:
+        raise HTTPException(status_code=409, detail="запуск не создан")
     return run
 
 @router.post("/claim", response_model=RunRead | None)
@@ -85,6 +87,19 @@ def get_run(run_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="запуск не найден")
     return run
 
+@router.get("/by-ticket/{ticket_id}", response_model=RunRead)
+def run_by_ticket(ticket_id: str, active: bool = False, db: Session = Depends(get_db)):
+    """Последний запуск по заявке — то, чем оперирует пользователь."""
+    run = get_by_ticket(db, ticket_id, active_only=active)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"запусков по заявке {ticket_id} нет")
+    return run
+
+
+@router.get("/by-ticket/{ticket_id}/all", response_model=list[RunRead])
+def runs_by_ticket(ticket_id: str, db: Session = Depends(get_db)):
+    """История всех запусков по заявке, от новых к старым."""
+    return list_by_ticket(db, ticket_id)
 
 @router.post("/{run_id}/events", response_model=EventRead)
 def add_event_endpoint(run_id: int, data: EventIn, db: Session = Depends(get_db)):
